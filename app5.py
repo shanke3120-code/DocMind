@@ -119,7 +119,7 @@ footer, [data-testid="stAppDeployButton"], [data-testid="stMainMenu"] {display:n
 .st-key-themebox {position:fixed; top:12px; right:140px; left:auto; width:fit-content !important; z-index:1000001; padding:2px 14px 0; border-radius:999px;
                   background:#111420; border:1px solid #252b46; box-shadow:0 0 18px rgba(139,123,255,.18)}
 /* Home card: the whole card is clickable (the button's ::after stretches over it) */
-.st-key-herocard {position:relative; padding:20px 22px; border-radius:18px; background:rgba(17,20,32,.55); backdrop-filter:blur(6px); border:1px solid #252b46;
+.st-key-herocard {position:relative; padding:20px 22px; border-radius:18px; background:rgba(17,20,32,.55); border:1px solid #252b46;
                   min-height:150px; transition:all .2s ease}
 .st-key-herocard:hover {border-color:#9b83ff; box-shadow:0 0 30px rgba(139,123,255,.28)}
 .st-key-herobtn, .st-key-herobtn div, .st-key-orbbtn, .st-key-orbbtn div {position:static !important}
@@ -130,7 +130,7 @@ footer, [data-testid="stAppDeployButton"], [data-testid="stMainMenu"] {display:n
 @keyframes ctapulse {0%,100% {box-shadow:0 0 20px rgba(139,123,255,.35)} 50% {box-shadow:0 0 44px rgba(94,234,212,.55)}}
 .st-key-orbcard {position:relative; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:25px;
                  min-height:150px; border-radius:20px; border:1px solid #252b46; transition:all .2s ease;
-                 background:radial-gradient(circle at 65% 40%,rgba(112,94,230,.16),transparent 42%),rgba(17,20,32,.55); backdrop-filter:blur(6px)}
+                 background:radial-gradient(circle at 65% 40%,rgba(112,94,230,.16),transparent 42%),rgba(17,20,32,.55);}
 .st-key-orbcard:hover {border-color:#5eead4; box-shadow:0 0 30px rgba(94,234,212,.25)}
 .st-key-orbcard:hover .orb {animation-duration:1.2s}
 .st-key-orbcard [data-testid="stMarkdownContainer"] {display:flex; justify-content:center; width:100%}
@@ -1029,20 +1029,22 @@ if (!canvas) {
 const ctx = canvas.getContext('2d');
 let W = 0, H = 0, particles = [], grad = null;
 const mouse = {x: -9999, y: -9999};     // far off-screen = "no mouse yet"
+const sm = {x: -9999, y: -9999, a: 0};   // eased copy of the mouse: x/y follow the cursor, a = strength 0..1
+let last = 0;                             // timestamp of the previous frame
 const calm = win.matchMedia('(prefers-reduced-motion: reduce)').matches;  // respect "reduce motion" setting
 const LINK = 95;                        // dots closer than this get a line
 const PUSH_R = 160;                      // how far the mouse pushes dots
 const GLOW_R = 240;                      // how far the mouse brightens lines
 
-function waveY(x, t) {                    // centre line: a bigger, smoother S-curve
+function waveY(x, t) {                    // centre line; "- t" makes the wave travel to the right
   return H * 0.5
-    + Math.sin(x * 0.0036 + t * 0.00025) * H * 0.16
-    + Math.sin(x * 0.0075 - t * 0.0004) * H * 0.035;
+    + Math.sin(x * 0.0036 - t * 0.0004) * H * 0.16
+    + Math.sin(x * 0.0075 - t * 0.0006) * H * 0.035;
 }
 
 // How wide the ribbon is at x: it pinches and widens as it flows, like in your image
 function ribbonWidth(x, t) {
-  return H * (0.2 + 0.045 * Math.sin(x * 0.0023 - t * 0.00035 + 1.2));
+  return H * (0.13 + 0.045 * Math.sin(x * 0.0023 - t * 0.00035 + 1.2));
 }
 
 function colorAt(x, a = 1) {             // teal -> purple by x position, with opacity a
@@ -1054,7 +1056,7 @@ function colorAt(x, a = 1) {             // teal -> purple by x position, with o
 }
 
 function makeParticles() {
-  const count = Math.round(Math.min(450, Math.max(140, W * H / 3200)));  // far more dots now
+  const count = Math.round(Math.min(260, Math.max(100, W * H / 7000)));
   particles = [];
   for (let i = 0; i < count; i++) {
     const stray = Math.random() < 0.12;  // ~12% wander far from the ribbon
@@ -1073,7 +1075,7 @@ function makeParticles() {
 }
 
 function resize() {
-  const dpr = Math.min(win.devicePixelRatio || 1, 2);
+  const dpr = Math.min(win.devicePixelRatio || 1, 1.5);
   W = win.innerWidth; H = win.innerHeight;
   canvas.width = W * dpr; canvas.height = H * dpr;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -1082,12 +1084,22 @@ function resize() {
   makeParticles();
 }
 
-const RIBBONS = 28;                              // many fine strands, like silk threads
+const RIBBONS = 24;                              // many fine strands, like silk threads
+// Each strand gets its own wiggle (speed, phase, length), worked out once here, not every frame.
+// The % 1 trick gives repeatable "random-looking" numbers between 0 and 1.
+const STR = Array.from({length: RIBBONS}, (_, k) => ({
+  f:  0.0022 + ((k * 0.37) % 1) * 0.0040,   // how tightly this strand wiggles
+  s:  0.0003 + ((k * 0.61) % 1) * 0.0007,   // how fast its wiggle travels
+  ph: k * 1.7,                               // starting phase, so strands don't move in step
+  v:  0.05 + ((k * 0.29) % 1) * 0.07,        // speed of the light streaks along it
+}));
 
 // Bends a point away from the mouse (same soft bump the strands use)
 function bend(x, y) {
-  const dx = x - mouse.x, dy = y - mouse.y;
-  return y + Math.sign(dy) * 45 * Math.exp(-(dx * dx + dy * dy) / (2 * 130 * 130));
+  if (sm.a < 0.01) return y;               // cursor away: nothing to do
+  const dx = x - sm.x, dy = y - sm.y;
+  const side = dy / (Math.abs(dy) + 40);   // smooth "above or below the cursor" (-1..1), replaces the hard Math.sign flip
+  return y + side * 45 * sm.a * Math.exp(-(dx * dx + dy * dy) / 33800);   // 33800 = 2*130*130
 }
 
 // The filled glow: stacked translucent shapes, wide to narrow, all following the ribbon
@@ -1095,8 +1107,8 @@ function drawBand(t) {
   ctx.shadowBlur = 0;
   ctx.globalCompositeOperation = 'lighter';     // layers add their light, so the middle glows most
   ctx.fillStyle = grad;                         // same teal -> purple gradient
-  ctx.globalAlpha = 0.045;                       // each layer is faint; stacking builds the colour
-  for (const s of [0.80, 0.95, 0.7, 0.45, 0.2]) {   // s = how much of the ribbon's width this layer covers
+  ctx.globalAlpha = 0.06;                       // each layer is faint; stacking builds the colour
+  for (const s of [0.9, 0.6, 0.3]) {   // s = how much of the ribbon's width this layer covers
     ctx.beginPath();
     for (let x = -10; x <= W + 10; x += 10) {          // top edge, left to right
       const y = bend(x, waveY(x, t) - ribbonWidth(x, t) * s);
@@ -1114,82 +1126,100 @@ function drawBand(t) {
 
 function drawRibbons(t) {
   ctx.shadowBlur = 0;
-  ctx.strokeStyle = grad;                        // teal -> purple
-  ctx.globalCompositeOperation = 'lighter';      // overlapping strands add their light together
+  ctx.globalCompositeOperation = 'lighter';       // overlapping light adds up, so crossings glow
   for (let k = 0; k < RIBBONS; k++) {
-    const u = (k / (RIBBONS - 1)) * 2 - 1;       // -1 = top strand ... +1 = bottom strand
-    const core = 1 - Math.abs(u);                // 1 in the middle, 0 at the outer strands
-    for (let pass = 0; pass < 2; pass++) {       // pass 0 = soft wide haze, pass 1 = thin bright thread
-      ctx.lineWidth = pass ? 0.7 + core * 1.1 : 9;
-      ctx.globalAlpha = pass ? 0.14 + core * 0.30 : 0.012 + core * 0.02;
-      ctx.beginPath();
-      for (let x = -10; x <= W + 10; x += 10) {
-        const w = ribbonWidth(x, t);             // half-width of the bundle right here
-        // strand position = centre line + its share of the width, which breathes in and out
-        // per strand (cos) so the threads squeeze together and fan apart; sin adds a fine ripple
-        let y = waveY(x, t)
-          + u * w * (0.55 + 0.45 * Math.cos(x * 0.0042 + k * 0.22 + t * 0.0005))
-          + Math.sin(x * 0.009 + k * 0.9 - t * 0.0006) * H * 0.012 * (1 - Math.abs(u) * 0.5);
-        // the mouse bends nearby strands away
-        const dx = x - mouse.x, dy = y - mouse.y;
-        y += Math.sign(dy) * 45 * Math.exp(-(dx * dx + dy * dy) / (2 * 130 * 130));
-        if (x === -10) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-      }
-      ctx.stroke();
+    const u = (k / (RIBBONS - 1)) * 2 - 1;        // -1 = top strand ... +1 = bottom strand
+    const core = 1 - Math.abs(u);                 // 1 in the middle, 0 at the edges
+    const S = STR[k];
+    const path = new Path2D();                    // build the strand once, then stroke it a few ways
+    for (let x = -12; x <= W + 12; x += 12) {
+      const w = ribbonWidth(x, t);
+      // base slot in the bundle (u) + the strand's own sine wiggle = strands that weave and cross
+      let y = waveY(x, t) + w * (0.55 * u + 0.6 * Math.sin(x * S.f - t * S.s + S.ph));
+      y = bend(x, y);                             // the cursor still parts them smoothly
+      if (x === -12) path.moveTo(x, y); else path.lineTo(x, y);
     }
+
+    if (k % 3 === 0) {                            // pass 1: soft wide haze (only every 3rd strand, to stay fast)
+      ctx.strokeStyle = grad; ctx.lineWidth = 9;
+      ctx.globalAlpha = 0.02 + core * 0.03; ctx.stroke(path);
+    }
+    ctx.strokeStyle = grad; ctx.lineWidth = 0.8 + core;   // pass 2: the thin silk thread
+    ctx.globalAlpha = 0.16 + core * 0.28; ctx.stroke(path);
+
+    // pass 3: bright streaks that slide along the strand = the "flow"
+    ctx.setLineDash([50 + core * 60, 190 + k * 9]);       // short bright piece, long gap (different per strand)
+    ctx.lineDashOffset = -t * S.v * 6;                    // moving the offset slides the pattern along the line
+    ctx.strokeStyle = core > 0.7 ? '#f3e8ff' : grad;      // the middle strands get white-ish highlights
+    ctx.lineWidth = 1 + core * 1.4;
+    ctx.globalAlpha = 0.25 + core * 0.45; ctx.stroke(path);
+    ctx.setLineDash([]);                                  // clear the dash so later drawing is normal
   }
   ctx.globalAlpha = 1;
   ctx.globalCompositeOperation = 'source-over';
 }
 
 function frame(t) {
+  const dt = Math.min(50, t - last); last = t;     // ms since the last frame (capped, so a paused tab can't cause a jump)
+  const ease = 1 - Math.exp(-dt / 50);             // smoothing that feels the same at 30 or 144 fps (~50 ms)
+  const spring = 1 - Math.exp(-dt / 130);          // slower, springier easing for the dots
+  const here = mouse.x > -9000;                    // is the cursor over the page?
+  if (here && sm.a < 0.02) { sm.x = mouse.x; sm.y = mouse.y; }   // appear at the cursor, no swoosh from the corner
+  if (here) { sm.x += (mouse.x - sm.x) * ease; sm.y += (mouse.y - sm.y) * ease; }
+  sm.a += ((here ? 1 : 0) - sm.a) * ease;         // fade the effect in and out instead of snapping
+
   ctx.clearRect(0, 0, W, H);
+  drawBand(t);      // filled colour first...
+  drawRibbons(t);   // ...then the silky strands on top
 
-    drawBand(t);      // the filled colour first...
-    drawRibbons(t);   // ...then the silky strands on top
-
-  // 2) Move every dot, then push it away from the mouse
+  // 2) Move dots (by time, not frame count) and push them away from the cursor
   for (const p of particles) {
-    if (!calm) p.x += p.speed;
+    if (!calm) p.x += p.speed * dt * 0.06;         // 0.06 = 1/16.7, so the speed matches the old one at 60 fps
     if (p.x > W + 20) p.x = -20;
     const by = waveY(p.x, t) + p.offset * ribbonWidth(p.x, t) * 1.1 + Math.sin(t * 0.001 + p.phase) * 6;
-    let tx = 0, ty = 0;                              // where the mouse wants to push this dot
-    const dx = p.x - mouse.x, dy = by - mouse.y, d2 = dx * dx + dy * dy;
-    if (!calm && d2 < PUSH_R * PUSH_R && d2 > 1) {
-      const d = Math.sqrt(d2), f = 1 - d / PUSH_R;   // closer to the mouse = stronger push
+    let tx = 0, ty = 0;
+    const dx = p.x - sm.x, dy = by - sm.y, d2 = dx * dx + dy * dy;
+    if (!calm && sm.a > 0.01 && d2 < PUSH_R * PUSH_R && d2 > 1) {
+      const d = Math.sqrt(d2), f = (1 - d / PUSH_R) * sm.a;   // closer to the cursor = stronger push
       tx = dx / d * f * 55; ty = dy / d * f * 55;
     }
-    p.ox += (tx - p.ox) * 0.12;                      // ease toward the push (smooth, springy)
-    p.oy += (ty - p.oy) * 0.12;
+    p.ox += (tx - p.ox) * spring;
+    p.oy += (ty - p.oy) * spring;
     p.rx = p.x + p.ox; p.ry = by + p.oy;
   }
 
-  // 3) Lines between close dots; brighter near the mouse
-  ctx.shadowBlur = 0; ctx.lineWidth = 1;
-  const L2 = LINK * LINK;
+  // 3) Lines between close dots, batched into 5 brightness levels = 5 draw calls instead of thousands
+  ctx.shadowBlur = 0; ctx.lineWidth = 0.8; ctx.strokeStyle = grad;   // the gradient colours each line by its x position
+  const L2 = LINK * LINK, B = 5, paths = [];
+  for (let i = 0; i < B; i++) paths.push(new Path2D());
   for (let i = 0; i < particles.length; i++) {
     for (let j = i + 1; j < particles.length; j++) {
       const a = particles[i], b = particles[j];
       const dx = a.rx - b.rx, dy = a.ry - b.ry, d2 = dx * dx + dy * dy;
-      if (d2 < L2) {                                 // cheap check first, sqrt only if close
-        const d = Math.sqrt(d2);
-        let fade = (1 - d / LINK) * 0.45;
-        const mx = (a.rx + b.rx) / 2 - mouse.x, my = (a.ry + b.ry) / 2 - mouse.y;
-        const md = Math.sqrt(mx * mx + my * my);
-        if (md < GLOW_R) fade += (1 - md / GLOW_R) * 0.5;   // mouse makes nearby lines glow
-        ctx.strokeStyle = colorAt((a.rx + b.rx) / 2, fade);
-        ctx.beginPath(); ctx.moveTo(a.rx, a.ry); ctx.lineTo(b.rx, b.ry); ctx.stroke();
+      if (d2 < L2) {
+        let fade = 1 - Math.sqrt(d2) / LINK;                          // 1 = touching, 0 = at max distance
+        if (sm.a > 0.01) {                                            // the cursor brightens nearby lines
+          const mx = (a.rx + b.rx) / 2 - sm.x, my = (a.ry + b.ry) / 2 - sm.y;
+          fade += Math.max(0, 1 - Math.sqrt(mx * mx + my * my) / GLOW_R) * sm.a;
+        }
+        const level = Math.min(B - 1, Math.floor(fade * B));          // which brightness bucket this line joins
+        paths[level].moveTo(a.rx, a.ry); paths[level].lineTo(b.rx, b.ry);
       }
     }
   }
+  for (let i = 0; i < B; i++) { ctx.globalAlpha = 0.10 + i * 0.10; ctx.stroke(paths[i]); }
+  ctx.globalAlpha = 1;
 
-  // 4) Dots on top (only the bigger ones get a glow, since glow is expensive to draw)
+  // 4) Dots: one path, coloured by the same gradient. A faint bigger circle fakes the glow (shadowBlur is slow)
+  const dots = new Path2D(), halos = new Path2D();
   for (const p of particles) {
-    const c = colorAt(p.rx);
-    ctx.shadowBlur = p.size > 2 ? 14 : 0; ctx.shadowColor = c;
-    ctx.fillStyle = c;
-    ctx.beginPath(); ctx.arc(p.rx, p.ry, p.size, 0, Math.PI * 2); ctx.fill();
+    dots.moveTo(p.rx + p.size, p.ry); dots.arc(p.rx, p.ry, p.size, 0, Math.PI * 2);
+    if (p.size > 2) { halos.moveTo(p.rx + p.size * 4, p.ry); halos.arc(p.rx, p.ry, p.size * 4, 0, Math.PI * 2); }
   }
+  ctx.fillStyle = grad;
+  ctx.globalAlpha = 0.14; ctx.fill(halos);
+  ctx.globalAlpha = 1;    ctx.fill(dots);
+
   win.__dmFrame = win.requestAnimationFrame(frame);
 }
 
